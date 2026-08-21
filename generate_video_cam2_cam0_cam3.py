@@ -9,7 +9,7 @@ import cv2
 import matplotlib.pyplot as plt
 
 
-config_path = "/home/dennis/git_repos/IWOD/config/train_cam2_cam3.yaml"
+config_path = "/home/dennis/git_repos/IWOD/config/train_cam2_cam0_cam3.yaml"
 cfg = load_config(config_path)
 
 ### LOAD TRANSFORMS
@@ -24,22 +24,27 @@ transform = torchvision.transforms.Compose([
 ])
 
 ### LOAD DATASET
-cameras = {"cam2": True, "cam0": False, "cam3": True, "cam1": False}
+cameras = {"cam2": True, "cam0": True, "cam3": True, "cam1": False}
 
 randn_file = "/home/dennis/git_repos/IWOD/kitti_tools/mapping/train_rand.txt"
 mapping_file = "/home/dennis/git_repos/IWOD/kitti_tools/mapping/train_mapping.txt"
 val_test_file = "/home/dennis/git_repos/IWOD/config/kitti_config/val_test.txt"
 dataset_dir = "/mnt/deepdoubt/dennis_data/mulitview_kitti"
-dataset = kvd.KittiMultiviewDatasetVideo(dataset_dir, randn_file, mapping_file, val_test_file, transform, cfg, None, cameras)
+dataset = kvd.KittiMultiviewDatasetVideo(dataset_dir, randn_file, mapping_file, val_test_file, transform, cfg, "2011_09_26_drive_0039_sync", cameras)
 
-checkpoint_path = "/mnt/deepdoubt/dennis_data/logging/kitti_stereo/1012/kitti-stereo-epoch=116-train_loss=0.00.ckpt"
+checkpoint_path = "/mnt/deepdoubt/dennis_data/logging/kitti_stereo/2002/kitti-stereo-epoch=145-train_loss=0.00.ckpt"
 pred =Predictor(config_path, checkpoint_path, dataset, gpu_id=0)
 
 idx = 0
-video_path = "combined_view.mp4"
+video_path = "combined_view1.mp4"
 video_writer = None
 
-for idx in range(300):
+# colors
+orange = (255/255, 140/255, 0/255)
+green = (57/255, 255/255, 20/255)
+red = (254/255, 0/255, 0/255)
+
+for idx in range(len(dataset)):
     prediction = pred.predict(idx, score_threshold=0.6, nms_threshold=0.0001, apply_nms=True)
 
     data = dataset[idx]
@@ -62,19 +67,35 @@ for idx in range(300):
     img_l = data[0][0].numpy().transpose(1, 2, 0)
     img_l = (img_l * cfg["std_ref"] + cfg["mean_ref"]).clip(0, 1)
     img_r = data[0][1][0].numpy().transpose(1, 2, 0)
-    img_r = (img_r * cfg["std_target"] + cfg["mean_target"]).clip(0, 1)
+    img_r = (img_r * cfg["std_target"][0] + cfg["mean_target"][0]).clip(0, 1)
+    img3 = data[0][1][1].numpy().transpose(1, 2, 0)
+    img_cam3 = (img3 * cfg["std_target"][1] + cfg["mean_target"][1]).clip(0, 1)
 
-    fig, axes = plt.subplots(1, 3, figsize=(24, 8))
+    fig = plt.figure(figsize=(16, 8), facecolor="white", dpi=250)
+    gs = fig.add_gridspec(3, 3, width_ratios=[3, 3, 5.5], height_ratios=[1.0, 1.0, 1.0])
 
-    axes[0].imshow(img_l)
-    axes[0].set_title("Left Image")
-    axes[0].axis("off")
+    ax_l = fig.add_subplot(gs[0, 0])
+    ax_r = fig.add_subplot(gs[1, 0])
+    ax_cam3 = fig.add_subplot(gs[2, 0])
+    ax_bev = fig.add_subplot(gs[:, 1:])
 
-    axes[1].imshow(img_r)
-    axes[1].set_title("Right Image")
-    axes[1].axis("off")
+    ax_l.imshow(img_l)
+    ax_l.set_title("Cam 2 Image", fontsize=11, pad=6)
+    ax_l.axis("off")
+    ax_l.set_aspect("equal")
 
-    axes[2].scatter(pc[:, 0], pc[:, 2], c="b", s=1)
+    ax_r.imshow(img_r, cmap="gray")
+    ax_r.set_title("Cam 0 Image", fontsize=11, pad=6)
+    ax_r.axis("off")
+    ax_r.set_aspect("equal")
+
+    ax_cam3.imshow(img_cam3)
+    ax_cam3.set_title("Cam 3 Image", fontsize=11, pad=6)
+    ax_cam3.axis("off")
+    ax_cam3.set_aspect("equal")
+
+    ax_bev.scatter(pc[:, 0], pc[:, 2], c=orange, s=1)
+  
 
     # plot annotations in bev view
     for ann in annotations:
@@ -91,7 +112,7 @@ for idx in range(300):
         corners = corners @ R.T
         corners[:, 0] += x_a
         corners[:, 1] += z_a
-        axes[2].plot(corners[[0, 1, 2, 3, 0], 0], corners[[0, 1, 2, 3, 0], 1], c='g')
+        ax_bev.plot(corners[[0, 1, 2, 3, 0], 0], corners[[0, 1, 2, 3, 0], 1], c=green)
 
     for i in range(len(score)):
         X = x[i].item()
@@ -111,18 +132,23 @@ for idx in range(300):
         corners = corners @ R.T
         corners[:, 0] += X
         corners[:, 1] += Z
-        axes[2].plot(corners[[0, 1, 2, 3, 0], 0], corners[[0, 1, 2, 3, 0], 1], c='r')
+        ax_bev.plot(corners[[0, 1, 2, 3, 0], 0], corners[[0, 1, 2, 3, 0], 1], c=red)
 
-    axes[2].set_title("BEV View")
-    axes[2].set_ylim(0, 41)
-    axes[2].set_xlim(-30, 30)
-    axes[2].set_aspect("equal", adjustable="box")
+    ax_bev.set_title("BEV View", fontsize=12, pad=8)
+    ax_bev.set_xlabel("X [m]", fontsize=10, labelpad=4)
+    ax_bev.set_ylabel("Z [m]", fontsize=10, labelpad=4)
+    ax_bev.set_ylim(0, 41)
+    ax_bev.set_xlim(-30, 30)
+    ax_bev.set_aspect("equal", adjustable="box")
+    ax_bev.set_facecolor("#c6c6c6")
 
-    fig.tight_layout()
+    fig.subplots_adjust(left=0.02, right=0.99, bottom=0.05, top=0.96, wspace=0.08, hspace=0.08)
 
     fig.canvas.draw()
     frame = np.asarray(fig.canvas.buffer_rgba())[:, :, :3]
     frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+    
+    #plt.imsave(f"frame_{idx}.png", frame)
 
     if video_writer is None:
         height, width = frame.shape[:2]
