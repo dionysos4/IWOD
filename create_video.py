@@ -10,7 +10,7 @@ from iwod.utils.helper import load_config
 import torch
 import detectron2.layers as dt2
 import cv2
-
+import copy
 
 def init_grid(cfg, device):
     Z_MIN, Z_MAX = cfg["z_min"], cfg["z_max"]
@@ -124,9 +124,9 @@ def predict(idx, dataset, locations_bev, model, ps_coder, device, score_threshol
 
 
 CONFIG_PATH = "/home/dennis/git_repos/IWOD/config/train_lcod.yaml"
-DATASET_PATH = "/mnt/deepdoubt/dennis_data/bags/Solgenia_10_06_2021/seq_1_0/extracted_dataset_factor_2"
+DATASET_PATH = "/mnt/deepdoubt/dennis_data/bags/Solgenia_10_06_2021/seq_2_0/extracted_dataset_factor_2"
 CKPT_PATH = "/mnt/deepdoubt/dennis_data/logging/kitti_stereo/1052/lcod-epoch=81-train_loss=0.00.ckpt"
-VIDEO_PATH = "seq_1_0.mp4"
+VIDEO_PATH = "seq_2_0.mp4"
 
 video_writer = None
 
@@ -186,11 +186,12 @@ for idx in tqdm.tqdm(range(len(dataset))):
     pc = np.einsum("ij,nj->ni", T_plane_cam_hom, pc_hom)[:, :3]
     
     fig = plt.figure(figsize=(16, 8), facecolor="white", dpi=250)
-    gs = fig.add_gridspec(2, 3, width_ratios=[3, 3, 5.5], height_ratios=[1.0, 1.0])
+    gs = fig.add_gridspec(2, 3, width_ratios=[3, 3, 6], height_ratios=[1.0, 1.5])
 
     ax_l = fig.add_subplot(gs[0, 0])
-    ax_r = fig.add_subplot(gs[1, 0])
-    ax_bev = fig.add_subplot(gs[:, 1:])
+    ax_r = fig.add_subplot(gs[0, 1])
+    ax_det = fig.add_subplot(gs[1, 0:2])
+    ax_bev = fig.add_subplot(gs[:, 2])
 
     ax_l.imshow(img_l)
     ax_l.set_title("Left Image", fontsize=11, pad=6)
@@ -204,6 +205,7 @@ for idx in tqdm.tqdm(range(len(dataset))):
 
     ax_bev.scatter(pc[:, 0], pc[:, 2], c=orange, s=1)
     
+    img_l_detection = copy.deepcopy(img_l)    
     
     for j in range(len(det_X)):  
         x = det_X[j]
@@ -235,10 +237,43 @@ for idx in tqdm.tqdm(range(len(dataset))):
         corners[:, 1] += z
         ax_bev.plot(corners[[0, 1, 2, 3, 0], 0], corners[[0, 1, 2, 3, 0], 1], c=red)
         
+        # plot into left camera image
+        constant_height = 4
+        c1 = np.array([-w / 2, 0, l / 2])
+        c2 = np.array([w / 2, 0, l / 2])
+        c3 = np.array([w / 2, 0, -l / 2])
+        c4 = np.array([-w / 2, 0, -l / 2])
+        c5 = np.array([-w / 2, -constant_height, l / 2])
+        c6 = np.array([w / 2, -constant_height, l / 2])
+        c7 = np.array([w / 2, -constant_height, -l / 2])
+        c8 = np.array([-w / 2, -constant_height, -l / 2])
+        corners_3d = np.array([c1, c2, c3, c4, c5, c6, c7, c8])
+        R = np.array([[np.cos(theta), 0, np.sin(theta)],
+                    [0, 1, 0],
+                    [-np.sin(theta), 0, np.cos(theta)]])
+        corners_3d = corners_3d @ R.T
+        corners_3d[:, 0] += x
+        corners_3d[:, 2] += z
+        corners_3d_hom = np.hstack((corners_3d, np.ones((corners_3d.shape[0], 1))))
+        corners_3d_cam = np.einsum("ij,nj->ni", T_cam_plane, corners_3d_hom)
+        corners_2d_hom = np.einsum("ij,nj->ni", K_l, corners_3d_cam)
+        corners_2d = corners_2d_hom[:, :2] / corners_2d_hom[:, 2:3]
+
+        # draw lines between the corners to form the 3D bounding box and project it onto the left camera image using cv2.line
+        corners_2d = corners_2d.astype(int)
+        # draw the edges of the box
+        for i, j in [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]:
+            cv2.line(img_l_detection, tuple(corners_2d[i]), tuple(corners_2d[j]), color=red, thickness=2)
+    
+    ax_det.imshow(img_l_detection) # Dein Detection-Bild hier einfügen
+    ax_det.set_title("Detection", fontsize=11, pad=6)
+    ax_det.axis("off")
+    ax_det.set_aspect("equal")
+        
     ax_bev.set_title("BEV View", fontsize=12, pad=8)
     ax_bev.set_xlabel("X [m]", fontsize=10, labelpad=4)
     ax_bev.set_ylabel("Z [m]", fontsize=10, labelpad=4)
-    ax_bev.set_ylim(0, 240)
+    ax_bev.set_ylim(30, 240)
     ax_bev.set_xlim(-105, 110)
     ax_bev.set_aspect("equal", adjustable="box")
     ax_bev.set_facecolor("#c6c6c6")
@@ -267,7 +302,7 @@ for idx in tqdm.tqdm(range(len(dataset))):
     ax_bev.plot([origin_plane[0], right_plane[0]], [origin_plane[2], right_plane[2]], 
             color='black', linestyle='--', linewidth=1, alpha=0.7)
     
-    
+    plt.tight_layout()
     fig.subplots_adjust(left=0.02, right=0.99, bottom=0.05, top=0.96, wspace=0.08, hspace=0.08)
 
     fig.canvas.draw()
@@ -278,7 +313,7 @@ for idx in tqdm.tqdm(range(len(dataset))):
     if video_writer is None:
         height, width = frame.shape[:2]
         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-        video_writer = cv2.VideoWriter(VIDEO_PATH, fourcc, 5.0, (width, height))
+        video_writer = cv2.VideoWriter(VIDEO_PATH, fourcc, 10.0, (width, height))
 
     video_writer.write(frame)
     plt.close(fig)

@@ -109,7 +109,7 @@ def extract_data(bag_file, save_dir, downsample_factor, timestamp_from, timestam
 
 
 def main():
-    extract_data("/mnt/deepdoubt/dennis_data/bags/Solgenia_10_06_2021/seq_1_0.bag", "/mnt/deepdoubt/dennis_data/bags/Solgenia_10_06_2021/seq_1_0", 2, "1623332868.500000000", "1623332870.500000000")
+    extract_data("/mnt/deepdoubt/dennis_data/bags/Solgenia_10_06_2021/seq_8_0.bag", "/mnt/deepdoubt/dennis_data/bags/Solgenia_10_06_2021/seq_8_0", 2, "1623334315.500000000", "1623334347.500000000")
 
 
 if __name__ == "__main__":
